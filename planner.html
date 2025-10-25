@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>📘 114 Academic Year</title>
+<style>
+body { font-family: sans-serif; padding: 20px; max-width: 1000px; margin:auto; }
+h1,h2 { text-align:center; color:#333; }
+table { width:100%; border-collapse:collapse; margin-top:10px; table-layout:fixed; }
+th, td { border:1px solid #ddd; padding:4px; text-align:left; vertical-align:top; overflow:hidden; }
+th { background:#f2f2f2; cursor: col-resize; }
+td { cursor: row-resize; }
+ul { list-style:none; padding-left:0; margin:0; max-height:65px; overflow-y:auto; }
+li.completed { text-decoration: line-through; color:gray; }
+li { display:flex; justify-content:space-between; align-items:center; margin-bottom:2px; }
+input[type=checkbox]{ margin-right:5px; }
+.task-content { flex-grow:1; display:flex; align-items:center; }
+input.add-input { width:70%; margin-right:5px; }
+.add-btn { flex-shrink:0; }
+button { background:#c8a2a2; color:white; border:none; border-radius:4px; cursor:pointer; padding:4px 8px; }
+button:hover{opacity:0.9;}
+.section { margin-bottom:40px; }
+#currentWeek { display:block; text-align:center; font-size:1.4em; font-weight:bold; border:1px solid #000; padding:4px 8px; margin:40px 0 20px 0; }
+.week-label { font-weight:bold; padding:2px 4px; border-radius:2px; font-size:0.9em; } 
+.exam-day { border:1px solid red; border-radius:50%; width:90%; height:90%; display:flex; justify-content:center; align-items:center; font-weight:bold; }
+</style>
+</head>
+<body>
+<h1>📘 114 Academic Year</h1>
+
+<!-- 週計劃 -->
+<div class="section">
+  <span id="currentWeek"></span>
+  <table id="plannerTable">
+    <thead>
+      <tr><th>日期 / 星期</th><th>To Do List</th><th>Else list</th></tr>
+    </thead>
+    <tbody id="plannerBody"></tbody>
+  </table>
+  <button onclick="savePlanner()">💾 儲存週計劃</button>
+</div>
+
+<!-- 考程表 -->
+<div class="section">
+  <h2>🗓️ 考程表</h2>
+  <input id="examSubject" placeholder="科目">
+  <input type="date" id="examDate">
+  <button onclick="addExam()">新增考試</button>
+  <table id="examTable">
+    <thead><tr><th>日期</th><th>科目</th><th>操作</th></tr></thead>
+    <tbody id="examBody"></tbody>
+  </table>
+</div>
+
+<!-- 成績紀錄 -->
+<div class="section">
+  <h2>📋 成績紀錄</h2>
+  <input id="gradeSubject" placeholder="科目">
+  <input type="number" id="gradeValue" placeholder="分數">
+  <button onclick="addGrade()">新增成績</button>
+  <table id="gradeTable">
+    <thead><tr><th>科目</th><th>分數</th><th>操作</th></tr></thead>
+    <tbody id="gradeBody"></tbody>
+  </table>
+</div>
+
+<!-- 月曆 -->
+<div class="section" id="calendar"></div>
+
+<script>
+// ---------- 公用 ----------
+const daysOfWeek = ['星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
+
+// 學校週次對照表 (示範，可自行補齊整個學期)
+const dateToWeek = {
+  '2025-10-27':'08','2025-10-28':'08','2025-10-29':'08','2025-10-30':'08','2025-10-31':'08','2025-11-01':'08','2025-11-02':'08',
+  '2025-11-03':'09','2025-11-04':'08','2025-11-05':'09','2025-11-06':'09','2025-11-07':'09','2025-11-08':'09','2025-11-09':'09',
+  // 依此類推補整個學期
+};
+
+// ---------- 週計劃 ----------
+const plannerBody = document.getElementById('plannerBody');
+const currentWeekLabel = document.getElementById('currentWeek');
+
+function getWeekDates(){
+  const monday = new Date('2025-10-27'); 
+  let dates = [];
+  for(let i=0;i<7;i++){
+    const d = new Date(monday);
+    d.setDate(monday.getDate()+i);
+    const str = d.toISOString().slice(0,10);
+    dates.push(str);
+  }
+  return dates;
+}
+
+function showCurrentWeek(){
+  const weekDates = getWeekDates();
+  // 取第一天對照表查週次
+  const weekNum = dateToWeek[weekDates[0]] || '??';
+  currentWeekLabel.textContent = 'week ' + weekNum;
+}
+
+function createPlanner(){
+  showCurrentWeek();
+  const data = JSON.parse(localStorage.getItem('weeklyPlanner')||'{}');
+  const weekDates = getWeekDates();
+  plannerBody.innerHTML='';
+  for(let i=0;i<7;i++){
+    const day = daysOfWeek[i];
+    const dateStr = weekDates[i];
+    const dayData = data[day] || {todo:[],else:[]};
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${dateStr}<br>${day}<br><span class="week-label">week ${dateToWeek[dateStr]||'??'}</span></td>
+      <td>
+        <ul class="todo-list" id="todo-${i}"></ul>
+        <div class="input-container">
+          <input class="add-input" placeholder="新增任務">
+          <button class="add-btn" onclick="addTodo(${i})">新增</button>
+        </div>
+      </td>
+      <td>
+        <ul class="else-list" id="else-${i}"></ul>
+        <div class="input-container">
+          <input class="add-input" placeholder="新增紀錄">
+          <button class="add-btn" onclick="addElse(${i})">新增</button>
+        </div>
+      </td>
+    `;
+    plannerBody.appendChild(tr);
+
+    const todoUl = tr.querySelector(`#todo-${i}`);
+    dayData.todo.forEach((item,index)=>{
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="task-content"><input type="checkbox" ${item.done?'checked':''} onchange="toggleDone(${i},${index})"> ${item.text}</span> <button onclick="deleteTodo(${i},${index})">刪除</button>`;
+      if(item.done) li.classList.add('completed');
+      todoUl.appendChild(li);
+    });
+
+    const elseUl = tr.querySelector(`#else-${i}`);
+    dayData.else.forEach((text,index)=>{
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="task-content">${text}</span> <button onclick="deleteElse(${i},${index})">刪除</button>`;
+      elseUl.appendChild(li);
+    });
+  }
+}
+createPlanner();
+
+function addTodo(i){
+  const tr = plannerBody.children[i];
+  const input = tr.querySelector('td:nth-child(2) input');
+  const text = input.value.trim();
+  if(!text) return;
+  const data = JSON.parse(localStorage.getItem('weeklyPlanner')||'{}');
+  const day = daysOfWeek[i];
+  if(!data[day]) data[day]={todo:[],else:[]};
+  data[day].todo.push({text,done:false});
+  localStorage.setItem('weeklyPlanner',JSON.stringify(data));
+  input.value='';
+  createPlanner();
+}
+function toggleDone(i,index){
+  const data = JSON.parse(localStorage.getItem('weeklyPlanner')||'{}');
+  const day = daysOfWeek[i];
+  data[day].todo[index].done = !data[day].todo[index].done;
+  localStorage.setItem('weeklyPlanner',JSON.stringify(data));
+  createPlanner();
+}
+function deleteTodo(i,index){
+  const data = JSON.parse(localStorage.getItem('weeklyPlanner')||'{}');
+  const day = daysOfWeek[i];
+  data[day].todo.splice(index,1);
+  localStorage.setItem('weeklyPlanner',JSON.stringify(data));
+  createPlanner();
+}
+function addElse(i){
+  const tr = plannerBody.children[i];
+  const input = tr.querySelector('td:nth-child(3) input');
+  const text = input.value.trim();
+  if(!text) return;
+  const data = JSON.parse(localStorage.getItem('weeklyPlanner')||'{}');
+  const day = daysOfWeek[i];
+  if(!data[day]) data[day]={todo:[],else:[]};
+  data[day].else.push(text);
+  localStorage.setItem('weeklyPlanner',JSON.stringify(data));
+  input.value='';
+  createPlanner();
+}
+function deleteElse(i,index){
+  const data = JSON.parse(localStorage.getItem('weeklyPlanner')||'{}');
+  const day = daysOfWeek[i];
+  data[day].else.splice(index,1);
+  localStorage.setItem('weeklyPlanner',JSON.stringify(data));
+  createPlanner();
+}
+function savePlanner(){
+  const table = document.getElementById('plannerTable');
+  const colWidths = [];
+  const rowHeights = [];
+  for(let th of table.querySelectorAll('th')) colWidths.push(th.offsetWidth);
+  for(let tr of table.querySelectorAll('tr')) rowHeights.push(tr.offsetHeight);
+  localStorage.setItem('plannerDimensions', JSON.stringify({colWidths,rowHeights}));
+  alert('已儲存行高與欄寬');
+}
+function loadPlannerDimensions(){
+  const dims = JSON.parse(localStorage.getItem('plannerDimensions')||'{}');
+  if(dims.colWidths){
+    const table = document.getElementById('plannerTable');
+    table.querySelectorAll('th').forEach((th,i)=>th.style.width=dims.colWidths[i]+'px');
+  }
+  if(dims.rowHeights){
+    plannerBody.querySelectorAll('tr').forEach((tr,i)=>tr.style.height=dims.rowHeights[i]+'px');
+  }
+}
+loadPlannerDimensions();
+
+// ---------- 考程表 ----------
+function loadExams(){
+  const data = JSON.parse(localStorage.getItem('examSchedule')||'[]');
+  const examBody = document.getElementById('examBody');
+  examBody.innerHTML='';
+  data.sort((a,b)=>new Date(a.date)-new Date(b.date));
+  data.forEach((item,index)=>{
+    const weekNum = dateToWeek[item.date] || '??';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${item.date}<br><span class="week-label">week ${weekNum}</span></td>
+                    <td>${item.subject}</td>
+                    <td><button onclick="deleteExam(${index})">刪除</button></td>`;
+    examBody.appendChild(tr);
+  });
+}
+function addExam(){
+  const sub = document.getElementById('examSubject').value.trim();
+  const date = document.getElementById('examDate').value;
+  if(!sub||!date) return alert('請輸入完整資料');
+  const data = JSON.parse(localStorage.getItem('examSchedule')||'[]');
+  data.push({subject:sub,date});
+  localStorage.setItem('examSchedule',JSON.stringify(data));
+  document.getElementById('examSubject').value='';
+  document.getElementById('examDate').value='';
+  loadExams();
+}
+function deleteExam(i){
+  const data = JSON.parse(localStorage.getItem('examSchedule')||'[]');
+  data.splice(i,1);
+  localStorage.setItem('examSchedule',JSON.stringify(data));
+  loadExams();
+}
+loadExams();
+
+// ---------- 成績紀錄 ----------
+function loadGrades(){
+  const data = JSON.parse(localStorage.getItem('grades')||'[]');
+  const gradeBody = document.getElementById('gradeBody');
+  gradeBody.innerHTML='';
+  data.forEach((item,index)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${item.subject}</td><td>${item.score}</td><td><button onclick="deleteGrade(${index})">刪除</button></td>`;
+    gradeBody.appendChild(tr);
+  });
+}
+function addGrade(){
+  const sub = document.getElementById('gradeSubject').value.trim();
+  const score = document.getElementById('gradeValue').value;
+  if(!sub||score==='') return alert('請輸入完整資料');
+  const data = JSON.parse(localStorage.getItem('grades')||'[]');
+  data.push({subject:sub,score:score});
+  localStorage.setItem('grades',JSON.stringify(data));
+  document.getElementById('gradeSubject').value='';
+  document.getElementById('gradeValue').value='';
+  loadGrades();
+}
+function deleteGrade(i){
+  const data = JSON.parse(localStorage.getItem('grades')||'[]');
+  data.splice(i,1);
+  localStorage.setItem('grades',JSON.stringify(data));
+  loadGrades();
+}
+loadGrades();
+
+// ---------- 月曆 ----------
+function renderCalendar(){
+  const calDiv = document.getElementById('calendar');
+  const now = new Date('2025-10-27'); 
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const exams = JSON.parse(localStorage.getItem('examSchedule')||'[]').map(e=>e.date);
+
+  function renderMonth(y,m){
+    const firstDay = new Date(y,m,1).getDay();
+    const daysInMonth = new Date(y,m+1,0).getDate();
+    let html = `<h2 style="text-align:center">${y} / ${m+1}</h2><table><tr>`;
+    const weekHeaders = ['日','一','二','三','四','五','六'];
+    weekHeaders.forEach(d=>html+=`<th>${d}</th>`);
+    html+='</tr><tr>';
+    let dayCounter=1;
+    for(let i=0;i<7;i++){
+      if(i<firstDay) html+='<td></td>';
+      else{
+        const dateStr = `${y}-${(m+1).toString().padStart(2,'0')}-${dayCounter.toString().padStart(2,'0')}`;
+        const isExam = exams.includes(dateStr);
+        html += `<td>${isExam?'<span class="exam-day">'+dayCounter+'</span>':dayCounter}</td>`;
+        dayCounter++;
+      }
+    }
+    html+='</tr>';
+    while(dayCounter<=daysInMonth){
+      html+='<tr>';
+      for(let i=0;i<7;i++){
+        if(dayCounter>daysInMonth){ html+='<td></td>'; continue; }
+        const dateStr = `${y}-${(m+1).toString().padStart(2,'0')}-${dayCounter.toString().padStart(2,'0')}`;
+        const isExam = exams.includes(dateStr);
+        html+=`<td>${isExam?'<span class="exam-day">'+dayCounter+'</span>':dayCounter}</td>`;
+        dayCounter++;
+      }
+      html+='</tr>';
+    }
+    html+='</table>';
+    calDiv.innerHTML+=html;
+  }
+  renderMonth(year,month);
+}
+renderCalendar();
